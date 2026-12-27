@@ -67,9 +67,11 @@ jobs:
           dnf -y install --setopt=install_weak_deps=False \
             git ca-certificates wget tar gzip which make binutils \
             gcc-toolset-14 python3.11 python3.11-pip
-          echo "PATH=/opt/rh/gcc-toolset-14/root/usr/bin:$PATH" >> "$GITHUB_ENV"
-          echo "CC=gcc" >> "$GITHUB_ENV"
-          echo "CXX=g++" >> "$GITHUB_ENV"
+          {
+            echo "PATH=/opt/rh/gcc-toolset-14/root/usr/bin:$PATH"
+            echo "CC=gcc"
+            echo "CXX=g++"
+          } >> "$GITHUB_ENV"
           /opt/rh/gcc-toolset-14/root/usr/bin/g++ --version | head -1
           python3.11 --version
 
@@ -95,16 +97,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Record commit
         id: commit
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Configure
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # The install rpath is relative to bin/, where the engine and its
           # data live. --disable-new-dtags makes it DT_RPATH, which is inherited
           # by the CUDA libraries when they load each other from lib/.
+          # EL8's kernel-headers 4.18 lacks <linux/ioprio.h>; the compat header
+          # supplies only compile-time UAPI constants for src/platform/system.cpp.
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
@@ -116,7 +124,8 @@ jobs:
             -DCMAKE_CUDA_COMPILER="$CUDA_HOME/bin/nvcc" \
             -DCUDAToolkit_ROOT="$CUDA_HOME" \
             -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-            '-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib' \
+            -DCMAKE_CXX_FLAGS="-I$GITHUB_WORKSPACE/packaging/el8/compat" \
+            -DCMAKE_INSTALL_RPATH="\$ORIGIN/../lib" \
             -DCMAKE_SHARED_LINKER_FLAGS=-Wl,--disable-new-dtags \
             -DCMAKE_EXE_LINKER_FLAGS=-Wl,--disable-new-dtags \
             '-DCMAKE_CXX_STANDARD_LIBRARIES=-lpthread -lm' \

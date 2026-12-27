@@ -33,6 +33,8 @@ env:
 
 jobs:
   close:
+    # Upstream maintenance workflow; this fork has no CLOSE_* repository variables.
+    if: github.repository == 'jesdga95/basalt'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
