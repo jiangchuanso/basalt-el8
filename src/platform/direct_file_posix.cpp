@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <fcntl.h>
@@ -39,6 +40,13 @@
 #endif
 
 namespace basalt::platform {
+#if defined(BASALT_HAS_IO_URING)
+// Linux 5.x added poll32_events to io_uring_sqe; EL8's kernel-headers 4.18 only has poll_events.
+template <typename SQE, typename = void>
+struct has_poll32_events : std::false_type {};
+template <typename SQE>
+struct has_poll32_events<SQE, std::void_t<decltype(SQE::poll32_events)>> : std::true_type {};
+#endif
 using direct_file_detail::Pending;
 using direct_file_detail::update_size;
 using direct_file_detail::valid_aligned_io;
@@ -142,7 +150,9 @@ struct DirectFile::Impl {
                 cleanup_resources();
                 return false;
             }
-            poll_add_ok = probe->ops_len > IORING_OP_POLL_ADD &&
+            // Without poll32_events, leave the eventfd poll arm off and use the ::poll() fallback.
+            poll_add_ok = has_poll32_events<struct io_uring_sqe>::value &&
+                          probe->ops_len > IORING_OP_POLL_ADD &&
                           (probe->ops[IORING_OP_POLL_ADD].flags & IO_URING_OP_SUPPORTED) != 0;
             if (target_fd >= 0 &&
                 ::syscall(__NR_io_uring_register, ring_fd, IORING_REGISTER_FILES, &target_fd, 1) == 0) {
