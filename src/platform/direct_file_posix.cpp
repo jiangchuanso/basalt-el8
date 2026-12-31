@@ -206,23 +206,31 @@ struct DirectFile::Impl {
             return sq_cap - (sq_tail_local - head);
         }
 
-        bool arm_evfd_poll() {
+        template <typename SQE>
+        bool arm_evfd_poll_t() {
             if (!poll_add_ok || evfd < 0) return false;
-            if (evfd_poll_armed) return true;
-            if (sq_space() == 0) return false;
-            const uint32_t idx = sq_tail_local & *sq_mask;
-            struct io_uring_sqe& sqe = sqes[idx];
-            std::memset(&sqe, 0, sizeof sqe);
-            sqe.opcode = IORING_OP_POLL_ADD;
-            sqe.fd = evfd;
-            sqe.poll32_events = POLLIN;
-            sqe.user_data = kPollEvfdTag;
-            sq_array[idx] = idx;
-            ++sq_tail_local;
-            ++sq_pending;
-            evfd_poll_armed = true;
-            return true;
+            if constexpr (!has_poll32_events<SQE>::value) {
+                // EL8's kernel-headers 4.18 lack poll32_events; the caller uses ::poll().
+                return false;
+            } else {
+                if (evfd_poll_armed) return true;
+                if (sq_space() == 0) return false;
+                const uint32_t idx = sq_tail_local & *sq_mask;
+                SQE& sqe = sqes[idx];
+                std::memset(&sqe, 0, sizeof sqe);
+                sqe.opcode = IORING_OP_POLL_ADD;
+                sqe.fd = evfd;
+                sqe.poll32_events = POLLIN;
+                sqe.user_data = kPollEvfdTag;
+                sq_array[idx] = idx;
+                ++sq_tail_local;
+                ++sq_pending;
+                evfd_poll_armed = true;
+                return true;
+            }
         }
+
+        bool arm_evfd_poll() { return arm_evfd_poll_t<struct io_uring_sqe>(); }
 
         void push_read_sqe(int fd, uint32_t id) {
             const uint32_t idx = sq_tail_local & *sq_mask;
